@@ -1,0 +1,8 @@
+{
+  "run_id": "wf2_T8_S1",
+  "train_months": 8,
+  "step_months": 1,
+  "start": "20220101",
+  "epochs": 300,
+  "base_seed": 42
+}

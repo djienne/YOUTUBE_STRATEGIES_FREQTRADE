@@ -1,0 +1,38 @@
+# Market data (downloaded, not source)
+user_data/data/
+*.feather
+
+# Databases
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Logs & generated results
+user_data/logs/
+user_data/backtest_results/
+user_data/hyperopt_results/
+user_data/hyperopt.lock
+user_data/walk_forward/
+user_data/wfo_live_hyperopt/
+user_data/backups/
+backtest_logs_*/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# Editor / OS
+.DS_Store
+*.bak
+
+# Secrets — the real .env must never be committed.
+.env
+.env.*
+
+# ...but the placeholder template must stay tracked.
+!.env.example

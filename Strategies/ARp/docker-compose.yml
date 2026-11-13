@@ -1,0 +1,67 @@
+version: '3'
+services:
+  freqtrade:
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    image: ft-arp:2025.10
+    # image: freqtradeorg/freqtrade:develop
+    # Use plotting image
+    # image: freqtradeorg/freqtrade:develop_plot
+    # Build step - only needed when additional dependencies are needed
+    build:
+      context: .
+      dockerfile: "./Dockerfile.technical"
+    restart: unless-stopped
+    container_name: ARp
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: '512M'
+    volumes:
+      - "./user_data:/freqtrade/user_data"
+    # Expose api on port 8080 (localhost only)
+    # Please read the https://www.freqtrade.io/en/stable/rest-api/ documentation
+    # before enabling this.
+    ports:
+     - "127.0.0.1:3001:8080"
+    # Default command used when running `docker compose up`
+    command: >
+      trade
+      --logfile /freqtrade/user_data/logs/freqtrade.log
+      --db-url sqlite:////freqtrade/user_data/tradesv3.sqlite
+      --config /freqtrade/user_data/config.json
+      --strategy ARp
+
+  # Rolling WFO: hourly check; at each new period of the deployed grid it refits and atomically
+  # replaces user_data/strategies/ARp.json, which the bot above hot-reloads (see README).
+  wfo-refit:
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    image: ft-arp:2025.10
+    restart: unless-stopped
+    container_name: ARp_wfo
+    deploy:
+      resources:
+        limits:
+          # Override in HELPERS\cpu_limits\cpu_limit_policy.json ("ARp|wfo-refit").
+          cpus: '0.5'
+          # Hyperopt peaked at the old 512M cap (memory.peak, 2026-09-27) with 24-core BLAS pools.
+          memory: '1G'
+    environment:
+      # One BLAS/numexpr thread: a 0.5-CPU quota gains nothing from 24 threads, each with a buffer.
+      - OMP_NUM_THREADS=1
+      - OPENBLAS_NUM_THREADS=1
+      - MKL_NUM_THREADS=1
+      - NUMEXPR_NUM_THREADS=1
+    volumes:
+      - ".:/workspace"
+      # Own hyperopt_results (tickerdata pickle, .fthypt) so a native sweep cannot collide.
+      - "./user_data/wfo_live_hyperopt:/workspace/user_data/hyperopt_results"
+    working_dir: /workspace
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "while true; do python walk_forward.py --phase live >> user_data/logs/wfo_live.log 2>&1; sleep 3600; done"
+

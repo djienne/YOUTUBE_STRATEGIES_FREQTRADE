@@ -9,6 +9,7 @@ code, parameter exports, configurations and project files kept together.
 
 | Project | Strategy class |
 | --- | --- |
+| [ARp](Strategies/ARp/) | `ARp` (with walk-forward optimization) |
 | [BB_RPB_TSL](Strategies/BB_RPB_TSL/) | `BB_RPB_TSL` |
 | [BigWill](Strategies/BigWill/) | `BigWill` |
 | [claude](Strategies/claude/) | `Claude` |
