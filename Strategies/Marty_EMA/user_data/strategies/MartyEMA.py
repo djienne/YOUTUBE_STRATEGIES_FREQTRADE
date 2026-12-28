@@ -181,29 +181,41 @@ class MartyEMA(IStrategy):
             proposed_stake2 = proposed_stake/( 1.0 + (1.0 + self.dca_factor.value) + (1.0 + 2.0*self.dca_factor.value) + (1.0 + 3.0*self.dca_factor.value) )
         return proposed_stake2
         
+    def entry_atr(self, trade: Trade) -> Optional[float]:
+        """
+        ATR_15m of the candle that opened the trade, stored with the trade: live, that candle leaves
+        the dataframe after about 30 hours, and without it there is no take profit, stop loss or DCA.
+        """
+        atr = trade.get_custom_data('entry_atr')
+        if atr is None:
+            dataframe, _ = self.dp.get_analyzed_dataframe(trade.pair, self.timeframe)
+            trade_date = timeframe_to_prev_date(self.timeframe, trade.open_date_utc)
+            if dataframe.empty or dataframe['date'].iloc[-1] < trade_date:
+                return None  # the opening candle is not closed yet
+            # Opening candle already gone (trade opened before this fix, or bot stopped for a day): use the last ATR.
+            trade_candle = dataframe.loc[dataframe['date'] == trade_date]
+            atr = float((dataframe if trade_candle.empty else trade_candle)['ATR_15m'].iloc[-1])
+            if not atr > 0:
+                return None
+            trade.set_custom_data('entry_atr', atr)
+        return atr
+
     # USED FOR STOP LOSS AND TAKE PROFIT
     def custom_stoploss(self, pair: str, trade: Trade, current_time: datetime,
                         current_rate: float, current_profit: float, **kwargs) -> float:
         """
         """
-        dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
-        trade_date = timeframe_to_prev_date(self.timeframe, trade.open_date_utc)
-        trade_candle = dataframe.loc[dataframe['date'] == trade_date]
-        # SL
-        if not trade_candle.empty:
-            trade_candle = trade_candle.squeeze()
-            target_loss = trade_candle['ATR_15m']*self.DOWN.value/trade.open_rate
-            c2 = current_profit < -1.0*target_loss
-            count_of_entries = int(trade.nr_of_successful_entries)
-            if c2 and count_of_entries>=int(self.nb_levels.value): # stop loss only if the safety orders have been done
-                return 0.0
-        # TP
-        if not trade_candle.empty:
-            trade_candle = trade_candle.squeeze()
-            target_profit = trade_candle['ATR_15m']*self.UP.value/trade.open_rate
-            c1 = current_profit > target_profit
-            if c1:
-                return 0.0
+        atr = self.entry_atr(trade)
+        if atr is not None:
+            # Never return 0: Freqtrade reads it as "no new stoploss" and the trade stays open.
+            # SL, only if the safety orders have been done
+            target_loss = atr*self.DOWN.value/trade.open_rate
+            if current_profit < -1.0*target_loss and int(trade.nr_of_successful_entries) >= int(self.nb_levels.value):
+                return -0.0001
+            # TP
+            target_profit = atr*self.UP.value/trade.open_rate
+            if current_profit > target_profit:
+                return -0.0001
 
         return self.stoploss
 
@@ -246,21 +258,10 @@ class MartyEMA(IStrategy):
         dataframe, _ = self.dp.get_analyzed_dataframe(trade.pair, self.timeframe)
 
         # check if PnL is low enough to do the DCA (safety) order
-        try:
-            trade_date = timeframe_to_prev_date(self.timeframe, trade.open_date_utc)
-            trade_candle = dataframe.loc[dataframe['date'] == trade_date]
-            if not trade_candle.empty:
-                trade_candle = trade_candle.squeeze()
-                target_loss = trade_candle['ATR_15m']*self.DOWN.value / trade.open_rate
-            else:
-                return None
-            
-            if current_profit > -1.0*target_loss:
-                return None
-            
-        except Exception as e:
+        atr = self.entry_atr(trade)
+        if atr is None or current_profit > -1.0*atr*self.DOWN.value / trade.open_rate:
             return None
-        
+
         # Only buy when not actively falling price.
         try:
             last_candle = dataframe.iloc[-1].squeeze()
